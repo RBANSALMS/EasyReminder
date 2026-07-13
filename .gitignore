@@ -1,0 +1,22 @@
+# Android Studio / IntelliJ
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+.kotlin
+
+# Signing secrets — never commit the real keystore or its password file.
+# See keystore/keystore.properties.example for the expected format.
+keystore/*.jks
+keystore/*.keystore
+keystore/keystore.properties
+
+# Build outputs
+*.apk
+*.aab
