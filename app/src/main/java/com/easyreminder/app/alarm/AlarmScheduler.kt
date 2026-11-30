@@ -36,20 +36,42 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    fun cancel(reminderId: Long) {
-        alarmManager.cancel(alarmPendingIntent(reminderId, ""))
+    /** A one-off re-ring that doesn't touch the reminder's regular schedule. */
+    fun scheduleSnooze(reminderId: Long, text: String, atMillis: Long) {
+        val operation = alarmPendingIntent(reminderId, text, snooze = true)
+        val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+        if (canExact) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, operation)
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, operation)
+        }
     }
 
-    private fun alarmPendingIntent(reminderId: Long, text: String): PendingIntent {
+    fun cancel(reminderId: Long) {
+        alarmManager.cancel(alarmPendingIntent(reminderId, ""))
+        alarmManager.cancel(alarmPendingIntent(reminderId, "", snooze = true))
+    }
+
+    private fun alarmPendingIntent(
+        reminderId: Long,
+        text: String,
+        snooze: Boolean = false
+    ): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_REMINDER_ID, reminderId)
             putExtra(AlarmReceiver.EXTRA_REMINDER_TEXT, text)
+            putExtra(AlarmReceiver.EXTRA_SNOOZE, snooze)
         }
+        // Separate request code so a snooze never replaces the next regular occurrence.
         return PendingIntent.getBroadcast(
             context,
-            reminderId.toInt(),
+            if (snooze) reminderId.toInt() + SNOOZE_REQUEST_OFFSET else reminderId.toInt(),
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+    }
+
+    private companion object {
+        const val SNOOZE_REQUEST_OFFSET = 1_000_000
     }
 }

@@ -31,6 +31,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val fallbackText = intent.getStringExtra(EXTRA_REMINDER_TEXT).orEmpty()
             .ifBlank { "Reminder" }
         if (reminderId == -1L) return
+        val isSnooze = intent.getBooleanExtra(EXTRA_SNOOZE, false)
 
         createChannel(context)
 
@@ -40,11 +41,14 @@ class AlarmReceiver : BroadcastReceiver() {
             try {
                 val dao = ReminderDatabase.get(appContext).reminderDao()
                 val reminder = dao.byId(reminderId)
+                // Reminder was deleted while snoozed.
+                if (isSnooze && reminder == null) return@launch
                 postNotification(appContext, reminderId, reminder?.text ?: fallbackText)
 
                 // A repeating reminder immediately arms its next occurrence, so it
                 // keeps working even if this one is never dismissed.
-                if (reminder != null && reminder.repeat != RepeatMode.NONE) {
+                // A snooze re-ring must not advance it again (that would skip an occurrence).
+                if (!isSnooze && reminder != null && reminder.repeat != RepeatMode.NONE) {
                     val next = reminder.copy(
                         timeMillis = nextOccurrence(
                             reminder.timeMillis, reminder.repeat, System.currentTimeMillis()
@@ -120,5 +124,6 @@ class AlarmReceiver : BroadcastReceiver() {
         const val CHANNEL_ID = "easy_reminder_alarms"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TEXT = "extra_reminder_text"
+        const val EXTRA_SNOOZE = "extra_snooze"
     }
 }

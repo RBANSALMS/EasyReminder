@@ -20,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import com.easyreminder.app.alarm.AlarmScheduler
 import com.easyreminder.app.data.AppSettings
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
@@ -84,7 +86,8 @@ class AlarmActivity : ComponentActivity() {
         setContent {
             AlarmScreen(
                 reminderText = reminderText,
-                onDismiss = { dismiss(reminderId) }
+                onDismiss = { dismiss(reminderId) },
+                onSnooze = { snooze(reminderId, reminderText) }
             )
         }
     }
@@ -188,6 +191,17 @@ class AlarmActivity : ComponentActivity() {
         finish()
     }
 
+    private fun snooze(reminderId: Long, reminderText: String) {
+        stopAlerting()
+        NotificationManagerCompat.from(this).cancel(reminderId.toInt())
+        if (reminderId != -1L) {
+            AlarmScheduler(applicationContext).scheduleSnooze(
+                reminderId, reminderText, System.currentTimeMillis() + SNOOZE_MILLIS
+            )
+        }
+        finish()
+    }
+
     private fun stopAlerting() {
         player?.run {
             try {
@@ -214,6 +228,7 @@ class AlarmActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_ID = "extra_id"
         private const val EXTRA_TEXT = "extra_text"
+        private const val SNOOZE_MILLIS = 10L * 60 * 1000
 
         fun createIntent(context: Context, reminderId: Long, text: String): Intent =
             Intent(context, AlarmActivity::class.java).apply {
@@ -225,7 +240,7 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit) {
+private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     MaterialTheme {
         Column(
             modifier = Modifier
@@ -259,6 +274,25 @@ private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit) {
                 )
             }
 
+            Column {
+            Button(
+                onClick = onSnooze,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1565C0),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = "SNOOZE 10 MIN",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(20.dp))
             Button(
                 onClick = onDismiss,
                 modifier = Modifier
@@ -275,6 +309,7 @@ private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit) {
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
             }
         }
     }

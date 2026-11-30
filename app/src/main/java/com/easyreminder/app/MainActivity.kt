@@ -399,6 +399,15 @@ private fun ReminderCard(reminder: Reminder, onEdit: () -> Unit, onDelete: () ->
     }
 }
 
+private val QUICK_PICKS = listOf(
+    "💊" to "Take Medicine",
+    "💧" to "Drink Water",
+    "🍽️" to "Eat Food",
+    "🚶" to "Go for a Walk",
+    "🩺" to "Doctor Visit",
+    "📞" to "Call Family"
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddReminderScreen(
@@ -496,6 +505,36 @@ fun AddReminderScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp)
             )
+
+            Spacer(Modifier.height(12.dp))
+            Text("Or tap one:", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QUICK_PICKS.forEach { (emoji, label) ->
+                    FilterChip(
+                        selected = text == label,
+                        onClick = {
+                            text = label
+                            error = null
+                        },
+                        label = {
+                            Text(
+                                text = "$emoji $label",
+                                fontSize = 20.sp,
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
 
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
