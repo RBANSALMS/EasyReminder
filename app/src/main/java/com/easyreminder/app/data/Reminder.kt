@@ -8,5 +8,6 @@ data class Reminder(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val text: String,
     val timeMillis: Long,
-    val repeat: RepeatMode = RepeatMode.NONE
+    val repeat: RepeatMode = RepeatMode.NONE,
+    val calendarEventId: Long? = null
 )

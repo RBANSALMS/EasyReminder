@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import com.easyreminder.app.data.AppSettings
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
 import kotlinx.coroutines.CoroutineScope
@@ -103,10 +104,17 @@ class AlarmActivity : ComponentActivity() {
     }
 
     private fun startRinging() {
-        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: return
-        try {
+        val chosenUri = AppSettings(this).alarmToneUri
+        // If the chosen sound was deleted or can't play, fall back to the default.
+        for (uri in listOfNotNull(chosenUri, defaultUri).distinct()) {
+            if (tryStartPlayer(uri)) return
+        }
+    }
+
+    private fun tryStartPlayer(alarmUri: android.net.Uri): Boolean {
+        return try {
             player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -119,8 +127,11 @@ class AlarmActivity : ComponentActivity() {
                 prepare()
                 start()
             }
+            true
         } catch (_: Exception) {
+            player?.release()
             player = null
+            false
         }
     }
 

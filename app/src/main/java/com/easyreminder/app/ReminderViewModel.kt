@@ -1,25 +1,43 @@
 package com.easyreminder.app
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.easyreminder.app.alarm.AlarmScheduler
+import com.easyreminder.app.data.AppSettings
+import com.easyreminder.app.data.CalendarSync
 import com.easyreminder.app.data.Reminder
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ReminderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val dao = ReminderDatabase.get(application).reminderDao()
     private val scheduler = AlarmScheduler(application)
+    private val settings = AppSettings(application)
+    private val calendar = CalendarSync(application)
 
     val reminders: StateFlow<List<Reminder>> =
         dao.upcoming(System.currentTimeMillis())
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _alarmTone = MutableStateFlow(settings.alarmToneUri)
+    val alarmTone: StateFlow<Uri?> = _alarmTone.asStateFlow()
+
+    private val _calendarSync = MutableStateFlow(calendar.isActive())
+    val calendarSync: StateFlow<Boolean> = _calendarSync.asStateFlow()
+
+    private val _syncMessage = MutableStateFlow<String?>(null)
+    val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
     init {
         // Clean up reminders that already fired more than a day ago.
@@ -31,17 +49,23 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
     fun save(text: String, timeMillis: Long, repeat: RepeatMode) {
         viewModelScope.launch {
             val reminder = Reminder(text = text, timeMillis = timeMillis, repeat = repeat)
-            val id = dao.insert(reminder)
-            scheduler.schedule(reminder.copy(id = id))
+            val saved = reminder.copy(id = dao.insert(reminder))
+            scheduler.schedule(saved)
+            syncToCalendar(saved)
         }
     }
 
     fun update(id: Long, text: String, timeMillis: Long, repeat: RepeatMode) {
         viewModelScope.launch {
-            val updated = Reminder(id = id, text = text, timeMillis = timeMillis, repeat = repeat)
+            val eventId = dao.byId(id)?.calendarEventId
+            val updated = Reminder(
+                id = id, text = text, timeMillis = timeMillis, repeat = repeat,
+                calendarEventId = eventId
+            )
             dao.update(updated)
             // Same id reuses the alarm's PendingIntent, replacing the old schedule.
             scheduler.schedule(updated)
+            syncToCalendar(updated)
         }
     }
 
@@ -49,6 +73,56 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             scheduler.cancel(reminder.id)
             dao.deleteById(reminder.id)
+            withContext(Dispatchers.IO) { calendar.delete(reminder.calendarEventId) }
+        }
+    }
+
+    fun setAlarmTone(uri: Uri?) {
+        settings.alarmToneUri = uri
+        _alarmTone.value = uri
+    }
+
+    /** Call only after calendar permission has been granted. */
+    fun enableCalendarSync() {
+        viewModelScope.launch {
+            val calendarId = withContext(Dispatchers.IO) { calendar.findGoogleCalendarId() }
+            if (calendarId == null) {
+                _syncMessage.value =
+                    "No Google account found on this phone. Please add your Google account first."
+                return@launch
+            }
+            settings.calendarSyncEnabled = true
+            _calendarSync.value = true
+            syncNow()
+        }
+    }
+
+    fun disableCalendarSync() {
+        settings.calendarSyncEnabled = false
+        _calendarSync.value = false
+        _syncMessage.value = null
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            _syncMessage.value = "Syncing…"
+            val restored = withContext(Dispatchers.IO) { calendar.syncAll(dao, scheduler) }
+            _syncMessage.value = when (restored) {
+                0 -> "Your reminders are in Google Calendar."
+                1 -> "Done! 1 reminder was brought back from Google Calendar."
+                else -> "Done! $restored reminders were brought back from Google Calendar."
+            }
+        }
+    }
+
+    fun showMessage(message: String) {
+        _syncMessage.value = message
+    }
+
+    private suspend fun syncToCalendar(reminder: Reminder) {
+        val eventId = withContext(Dispatchers.IO) { calendar.upsert(reminder) }
+        if (eventId != reminder.calendarEventId) {
+            dao.update(reminder.copy(calendarEventId = eventId))
         }
     }
 

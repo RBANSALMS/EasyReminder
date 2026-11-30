@@ -1,0 +1,24 @@
+package com.easyreminder.app.data
+
+import android.content.Context
+import android.net.Uri
+
+class AppSettings(context: Context) {
+
+    private val prefs =
+        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** Null means "use the phone's default alarm sound". */
+    var alarmToneUri: Uri?
+        get() = prefs.getString(KEY_TONE, null)?.let(Uri::parse)
+        set(value) = prefs.edit().putString(KEY_TONE, value?.toString()).apply()
+
+    var calendarSyncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CALENDAR, false)
+        set(value) = prefs.edit().putBoolean(KEY_CALENDAR, value).apply()
+
+    private companion object {
+        const val KEY_TONE = "alarm_tone_uri"
+        const val KEY_CALENDAR = "calendar_sync_enabled"
+    }
+}

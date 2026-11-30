@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -159,10 +161,14 @@ fun EasyReminderApp(viewModel: ReminderViewModel) {
     var showForm by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf(-1L) }
     var pendingDelete by remember { mutableStateOf<Reminder?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val editingReminder = reminders.find { it.id == editingId }
 
-    if (showForm) {
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        SettingsScreen(viewModel = viewModel, onBack = { showSettings = false })
+    } else if (showForm) {
         BackHandler {
             showForm = false
             editingId = -1L
@@ -194,7 +200,8 @@ fun EasyReminderApp(viewModel: ReminderViewModel) {
                 editingId = reminder.id
                 showForm = true
             },
-            onDeleteRequest = { pendingDelete = it }
+            onDeleteRequest = { pendingDelete = it },
+            onSettingsClick = { showSettings = true }
         )
     }
 
@@ -243,7 +250,8 @@ fun HomeScreen(
     reminders: List<Reminder>,
     onAddClick: () -> Unit,
     onEdit: (Reminder) -> Unit,
-    onDeleteRequest: (Reminder) -> Unit
+    onDeleteRequest: (Reminder) -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     Scaffold { innerPadding ->
         Column(
@@ -253,14 +261,31 @@ fun HomeScreen(
                 .padding(horizontal = 20.dp)
         ) {
             Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Easy Reminder",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Box(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Easy Reminder",
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                )
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(52.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(20.dp))
 
             Button(
