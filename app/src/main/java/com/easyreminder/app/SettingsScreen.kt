@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,8 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
     val toneUri by viewModel.alarmTone.collectAsState()
     val calendarOn by viewModel.calendarSync.collectAsState()
     val message by viewModel.syncMessage.collectAsState()
+    val account by viewModel.calendarAccount.collectAsState()
+    val accountChoices by viewModel.accountChoices.collectAsState()
 
     val toneName = remember(toneUri) {
         val uri = toneUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -71,7 +75,7 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         if (granted.values.all { it }) {
-            viewModel.enableCalendarSync()
+            viewModel.chooseCalendarAccount()
         } else {
             viewModel.showMessage("Calendar permission is needed to use Google Calendar.")
         }
@@ -157,6 +161,31 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (calendarOn) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        if (account != null) "Syncing to:" else "No Google account chosen yet.",
+                        fontSize = 19.sp
+                    )
+                    account?.let {
+                        Text(
+                            it,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.chooseCalendarAccount() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (account != null) "Change Account" else "Choose Account", fontSize = 22.sp)
+                    }
+                }
+                if (calendarOn && account != null) {
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = { viewModel.syncNow() },
@@ -186,6 +215,57 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    accountChoices?.let { choices ->
+        AccountPickerDialog(
+            accounts = choices,
+            current = account,
+            onPick = { viewModel.selectCalendarAccount(it) },
+            onCancel = { viewModel.cancelAccountChoice() }
+        )
+    }
+}
+
+@Composable
+private fun AccountPickerDialog(
+    accounts: List<String>,
+    current: String?,
+    onPick: (String) -> Unit,
+    onCancel: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Which Google account?", fontSize = 26.sp) },
+        text = {
+            Column {
+                Text(
+                    "Your reminders will be saved in this account's Google Calendar.",
+                    fontSize = 19.sp,
+                    lineHeight = 26.sp
+                )
+                accounts.forEach { name ->
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { onPick(name) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            if (name == current) "$name ✓" else name,
+                            fontSize = 19.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel", fontSize = 22.sp) }
+        }
+    )
 }
 
 @Composable

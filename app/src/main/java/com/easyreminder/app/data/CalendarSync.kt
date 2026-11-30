@@ -30,30 +30,47 @@ class CalendarSync(context: Context) {
 
     fun isActive(): Boolean = settings.calendarSyncEnabled && hasPermission()
 
-    fun findGoogleCalendarId(): Long? {
-        if (!hasPermission()) return null
+    data class GoogleAccount(val name: String, val calendarId: Long)
+
+    /** One entry per Google account on the phone, pointing at that account's main calendar. */
+    fun googleAccounts(): List<GoogleAccount> {
+        if (!hasPermission()) return emptyList()
         val projection = arrayOf(
             Calendars._ID, Calendars.IS_PRIMARY, Calendars.ACCOUNT_NAME, Calendars.OWNER_ACCOUNT
         )
         val selection = "${Calendars.ACCOUNT_TYPE} = ? AND ${Calendars.CALENDAR_ACCESS_LEVEL} >= ?"
         val args = arrayOf(GOOGLE_ACCOUNT_TYPE, Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
-        var fallback: Long? = null
-        resolver.query(Calendars.CONTENT_URI, projection, selection, args, null)?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val isPrimary = c.getInt(1) == 1 || c.getString(2) == c.getString(3)
-                if (isPrimary) return id
-                if (fallback == null) fallback = id
+        val primary = linkedMapOf<String, Long>()
+        val fallback = linkedMapOf<String, Long>()
+        try {
+            resolver.query(Calendars.CONTENT_URI, projection, selection, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val account = c.getString(2)
+                    if (account != null) {
+                        val isPrimary = c.getInt(1) == 1 || account == c.getString(3)
+                        if (isPrimary) primary.putIfAbsent(account, id)
+                        fallback.putIfAbsent(account, id)
+                    }
+                }
             }
+        } catch (_: SecurityException) {
+            return emptyList()
         }
-        return fallback
+        return fallback.keys.map { GoogleAccount(it, primary[it] ?: fallback.getValue(it)) }
+    }
+
+    /** The chosen account's calendar, or null if it's no longer on the phone. */
+    fun selectedCalendarId(): Long? {
+        val account = settings.calendarAccount ?: return null
+        return googleAccounts().find { it.name == account }?.calendarId
     }
 
     /** Creates or updates the reminder's event; returns the event id to store. */
     fun upsert(reminder: Reminder): Long? {
         if (!isActive()) return reminder.calendarEventId
         return try {
-            val calendarId = findGoogleCalendarId() ?: return reminder.calendarEventId
+            val calendarId = selectedCalendarId() ?: return reminder.calendarEventId
             val values = ContentValues().apply {
                 put(Events.CALENDAR_ID, calendarId)
                 put(Events.TITLE, reminder.text)
@@ -97,6 +114,7 @@ class CalendarSync(context: Context) {
      */
     suspend fun syncAll(dao: ReminderDao, scheduler: AlarmScheduler): Int {
         if (!isActive()) return 0
+        val calendarId = selectedCalendarId() ?: return 0
         dao.getAll().filter { it.calendarEventId == null }.forEach { reminder ->
             upsert(reminder)?.let { dao.update(reminder.copy(calendarEventId = it)) }
         }
@@ -105,10 +123,10 @@ class CalendarSync(context: Context) {
         var restored = 0
         val projection = arrayOf(Events._ID, Events.TITLE, Events.DTSTART, Events.RRULE)
         val selection = "${Events.DESCRIPTION} = ? AND ${Events.DELETED} = 0 AND " +
-            "${Events.ACCOUNT_TYPE} = ?"
+            "${Events.CALENDAR_ID} = ?"
         val events = mutableListOf<Reminder>()
         resolver.query(
-            Events.CONTENT_URI, projection, selection, arrayOf(MARKER, GOOGLE_ACCOUNT_TYPE), null
+            Events.CONTENT_URI, projection, selection, arrayOf(MARKER, calendarId.toString()), null
         )?.use { c ->
             while (c.moveToNext()) {
                 val repeat = fromRrule(c.getString(3))

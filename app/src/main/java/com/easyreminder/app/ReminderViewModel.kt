@@ -36,6 +36,13 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
     private val _calendarSync = MutableStateFlow(calendar.isActive())
     val calendarSync: StateFlow<Boolean> = _calendarSync.asStateFlow()
 
+    private val _calendarAccount = MutableStateFlow(settings.calendarAccount)
+    val calendarAccount: StateFlow<String?> = _calendarAccount.asStateFlow()
+
+    /** Non-null while the user needs to pick which Google account to sync with. */
+    private val _accountChoices = MutableStateFlow<List<String>?>(null)
+    val accountChoices: StateFlow<List<String>?> = _accountChoices.asStateFlow()
+
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
@@ -82,16 +89,33 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
         _alarmTone.value = uri
     }
 
-    /** Call only after calendar permission has been granted. */
-    fun enableCalendarSync() {
+    /** Call only after calendar permission has been granted. Always asks which account to use. */
+    fun chooseCalendarAccount() {
         viewModelScope.launch {
-            val calendarId = withContext(Dispatchers.IO) { calendar.findGoogleCalendarId() }
-            if (calendarId == null) {
+            val accounts = withContext(Dispatchers.IO) { calendar.googleAccounts() }
+            if (accounts.isEmpty()) {
                 _syncMessage.value =
                     "No Google account found on this phone. Please add your Google account first."
                 return@launch
             }
+            _accountChoices.value = accounts.map { it.name }
+        }
+    }
+
+    fun cancelAccountChoice() {
+        _accountChoices.value = null
+    }
+
+    fun selectCalendarAccount(account: String) {
+        _accountChoices.value = null
+        viewModelScope.launch {
+            if (settings.calendarAccount != account) {
+                // Events made in the previous account stay there; recreate them in the new one.
+                dao.clearCalendarEventIds()
+            }
+            settings.calendarAccount = account
             settings.calendarSyncEnabled = true
+            _calendarAccount.value = account
             _calendarSync.value = true
             syncNow()
         }

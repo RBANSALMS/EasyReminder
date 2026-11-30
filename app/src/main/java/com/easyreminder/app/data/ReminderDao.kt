@@ -30,6 +30,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE id = :id")
     suspend fun byId(id: Long): Reminder?
 
+    @Query("UPDATE reminders SET calendarEventId = NULL")
+    suspend fun clearCalendarEventIds()
+
     @Query("DELETE FROM reminders WHERE timeMillis < :cutoff AND repeat = 'NONE'")
     suspend fun deleteOlderThan(cutoff: Long)
 }

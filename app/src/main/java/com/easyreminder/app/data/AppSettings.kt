@@ -17,7 +17,12 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_CALENDAR, false)
         set(value) = prefs.edit().putBoolean(KEY_CALENDAR, value).apply()
 
+    var calendarAccount: String?
+        get() = prefs.getString(KEY_ACCOUNT, null)
+        set(value) = prefs.edit().putString(KEY_ACCOUNT, value).apply()
+
     private companion object {
+        const val KEY_ACCOUNT = "calendar_account"
         const val KEY_TONE = "alarm_tone_uri"
         const val KEY_CALENDAR = "calendar_sync_enabled"
     }
