@@ -27,6 +27,14 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val now = System.currentTimeMillis()
                 dao.getAll().forEach { reminder ->
+                    // Due while the phone was off (or rang but was never answered):
+                    // ring now as "You missed...", a few seconds after start-up.
+                    if (reminder.timeMillis < now && now - reminder.timeMillis < MISSED_WINDOW) {
+                        scheduler.scheduleSnooze(
+                            reminder.id, reminder.text, now + 5_000,
+                            missedAtMillis = reminder.timeMillis
+                        )
+                    }
                     when {
                         reminder.timeMillis >= now -> scheduler.schedule(reminder)
                         // Repeating reminder missed while the phone was off:
@@ -46,5 +54,10 @@ class BootReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    private companion object {
+        /** Older misses aren't worth ringing about any more. */
+        const val MISSED_WINDOW = 12L * 60 * 60 * 1000
     }
 }

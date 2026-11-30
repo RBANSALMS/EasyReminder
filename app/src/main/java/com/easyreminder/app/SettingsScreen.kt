@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
     val message by viewModel.syncMessage.collectAsState()
     val account by viewModel.calendarAccount.collectAsState()
     val accountChoices by viewModel.accountChoices.collectAsState()
+    val textScale by viewModel.textScale.collectAsState()
 
     val toneName = remember(toneUri) {
         val uri = toneUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -99,6 +101,28 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(24.dp))
+
+            SettingsCard(title = "Text Size") {
+                TEXT_SIZES.forEach { (label, scale) ->
+                    val selected = textScale == scale
+                    val onClick = { viewModel.setTextScale(scale) }
+                    val modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .padding(vertical = 4.dp)
+                    if (selected) {
+                        Button(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(14.dp)) {
+                            Text("$label ✓", fontSize = 22.sp)
+                        }
+                    } else {
+                        OutlinedButton(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(14.dp)) {
+                            Text(label, fontSize = 22.sp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
 
             SettingsCard(title = "Alarm Sound") {
                 Text(toneName, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
@@ -225,6 +249,8 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
         )
     }
 }
+
+private val TEXT_SIZES = listOf("Normal" to 1f, "Large" to 1.15f, "Extra Large" to 1.3f)
 
 @Composable
 private fun AccountPickerDialog(

@@ -10,6 +10,7 @@ import com.easyreminder.app.data.CalendarSync
 import com.easyreminder.app.data.Reminder
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
+import com.easyreminder.app.ui.spokenWhen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +26,7 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
     private val scheduler = AlarmScheduler(application)
     private val settings = AppSettings(application)
     private val calendar = CalendarSync(application)
+    private val speaker = Speaker(application)
 
     val reminders: StateFlow<List<Reminder>> =
         dao.upcoming(System.currentTimeMillis())
@@ -43,6 +45,13 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
     private val _accountChoices = MutableStateFlow<List<String>?>(null)
     val accountChoices: StateFlow<List<String>?> = _accountChoices.asStateFlow()
 
+    private val _textScale = MutableStateFlow(settings.textScale)
+    val textScale: StateFlow<Float> = _textScale.asStateFlow()
+
+    /** Short "Saved!" banner text shown on the home screen after saving. */
+    private val _savedMessage = MutableStateFlow<String?>(null)
+    val savedMessage: StateFlow<String?> = _savedMessage.asStateFlow()
+
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
@@ -58,6 +67,7 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
             val reminder = Reminder(text = text, timeMillis = timeMillis, repeat = repeat)
             val saved = reminder.copy(id = dao.insert(reminder))
             scheduler.schedule(saved)
+            confirmSaved(timeMillis)
             syncToCalendar(saved)
         }
     }
@@ -72,6 +82,7 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
             dao.update(updated)
             // Same id reuses the alarm's PendingIntent, replacing the old schedule.
             scheduler.schedule(updated)
+            confirmSaved(timeMillis)
             syncToCalendar(updated)
         }
     }
@@ -82,6 +93,26 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
             dao.deleteById(reminder.id)
             withContext(Dispatchers.IO) { calendar.delete(reminder.calendarEventId) }
         }
+    }
+
+    fun setTextScale(scale: Float) {
+        settings.textScale = scale
+        _textScale.value = scale
+    }
+
+    fun clearSavedMessage() {
+        _savedMessage.value = null
+    }
+
+    /** Reads the time back so AM/PM or wrong-day mistakes are caught right away. */
+    private fun confirmSaved(timeMillis: Long) {
+        val sentence = "Reminder set for ${spokenWhen(timeMillis)}."
+        _savedMessage.value = "Saved! $sentence"
+        speaker.say(sentence)
+    }
+
+    override fun onCleared() {
+        speaker.shutdown()
     }
 
     fun setAlarmTone(uri: Uri?) {

@@ -36,9 +36,19 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    /** A one-off re-ring that doesn't touch the reminder's regular schedule. */
-    fun scheduleSnooze(reminderId: Long, text: String, atMillis: Long) {
-        val operation = alarmPendingIntent(reminderId, text, snooze = true)
+    /**
+     * A one-off re-ring that doesn't touch the reminder's regular schedule. Used for
+     * Snooze, for re-ringing an unanswered alarm ([attempt] > 0), and for alarms missed
+     * while the phone was off ([missedAtMillis] > 0).
+     */
+    fun scheduleSnooze(
+        reminderId: Long,
+        text: String,
+        atMillis: Long,
+        attempt: Int = 0,
+        missedAtMillis: Long = 0L
+    ) {
+        val operation = alarmPendingIntent(reminderId, text, snooze = true, attempt, missedAtMillis)
         val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
         if (canExact) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, operation)
@@ -55,12 +65,16 @@ class AlarmScheduler(private val context: Context) {
     private fun alarmPendingIntent(
         reminderId: Long,
         text: String,
-        snooze: Boolean = false
+        snooze: Boolean = false,
+        attempt: Int = 0,
+        missedAtMillis: Long = 0L
     ): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_REMINDER_ID, reminderId)
             putExtra(AlarmReceiver.EXTRA_REMINDER_TEXT, text)
             putExtra(AlarmReceiver.EXTRA_SNOOZE, snooze)
+            putExtra(AlarmReceiver.EXTRA_ATTEMPT, attempt)
+            putExtra(AlarmReceiver.EXTRA_MISSED_AT, missedAtMillis)
         }
         // Separate request code so a snooze never replaces the next regular occurrence.
         return PendingIntent.getBroadcast(

@@ -32,6 +32,8 @@ class AlarmReceiver : BroadcastReceiver() {
             .ifBlank { "Reminder" }
         if (reminderId == -1L) return
         val isSnooze = intent.getBooleanExtra(EXTRA_SNOOZE, false)
+        val attempt = intent.getIntExtra(EXTRA_ATTEMPT, 0)
+        val missedAt = intent.getLongExtra(EXTRA_MISSED_AT, 0L)
 
         createChannel(context)
 
@@ -43,7 +45,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 val reminder = dao.byId(reminderId)
                 // Reminder was deleted while snoozed.
                 if (isSnooze && reminder == null) return@launch
-                postNotification(appContext, reminderId, reminder?.text ?: fallbackText)
+                postNotification(appContext, reminderId, reminder?.text ?: fallbackText, attempt, missedAt)
 
                 // A repeating reminder immediately arms its next occurrence, so it
                 // keeps working even if this one is never dismissed.
@@ -63,11 +65,17 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postNotification(context: Context, reminderId: Long, text: String) {
+    private fun postNotification(
+        context: Context,
+        reminderId: Long,
+        text: String,
+        attempt: Int,
+        missedAt: Long
+    ) {
         val fullScreenIntent = PendingIntent.getActivity(
             context,
             reminderId.toInt(),
-            AlarmActivity.createIntent(context, reminderId, text),
+            AlarmActivity.createIntent(context, reminderId, text, attempt, missedAt),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -125,5 +133,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TEXT = "extra_reminder_text"
         const val EXTRA_SNOOZE = "extra_snooze"
+        const val EXTRA_ATTEMPT = "extra_attempt"
+        const val EXTRA_MISSED_AT = "extra_missed_at"
     }
 }

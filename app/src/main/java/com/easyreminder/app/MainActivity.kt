@@ -100,7 +100,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            EasyReminderTheme {
+            val textScale by viewModel.textScale.collectAsState()
+            EasyReminderTheme(textScale = textScale) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -162,6 +163,7 @@ fun EasyReminderApp(viewModel: ReminderViewModel) {
     var editingId by rememberSaveable { mutableStateOf(-1L) }
     var pendingDelete by remember { mutableStateOf<Reminder?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    val savedMessage by viewModel.savedMessage.collectAsState()
 
     val editingReminder = reminders.find { it.id == editingId }
 
@@ -190,6 +192,7 @@ fun EasyReminderApp(viewModel: ReminderViewModel) {
             }
         )
     } else {
+        Box(Modifier.fillMaxSize()) {
         HomeScreen(
             reminders = reminders,
             onAddClick = {
@@ -203,6 +206,35 @@ fun EasyReminderApp(viewModel: ReminderViewModel) {
             onDeleteRequest = { pendingDelete = it },
             onSettingsClick = { showSettings = true }
         )
+        savedMessage?.let { message ->
+            LaunchedEffect(message) {
+                kotlinx.coroutines.delay(5_000)
+                viewModel.clearSavedMessage()
+            }
+            Card(
+                onClick = { viewModel.clearSavedMessage() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .safeDrawingPadding()
+                    .padding(20.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+            ) {
+                Text(
+                    "✅ $message",
+                    fontSize = 22.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(20.dp)
+                )
+            }
+        }
+        }
     }
 
     pendingDelete?.let { reminder ->

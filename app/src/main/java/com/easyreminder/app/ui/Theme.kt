@@ -3,6 +3,9 @@ package com.easyreminder.app.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
@@ -22,9 +25,18 @@ private val LightColors = lightColorScheme(
 )
 
 @Composable
-fun EasyReminderTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = LightColors,
+fun EasyReminderTheme(textScale: Float = 1f, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = LightColors) {
+        TextScale(textScale, content)
+    }
+}
+
+/** Scales every sp size on top of the phone's own font-size setting. */
+@Composable
+fun TextScale(scale: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * scale),
         content = content
     )
 }

@@ -21,7 +21,13 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_ACCOUNT, null)
         set(value) = prefs.edit().putString(KEY_ACCOUNT, value).apply()
 
+    /** Multiplies all text sizes: 1.0 Normal, 1.15 Large, 1.3 Extra Large. */
+    var textScale: Float
+        get() = prefs.getFloat(KEY_TEXT_SCALE, 1f)
+        set(value) = prefs.edit().putFloat(KEY_TEXT_SCALE, value).apply()
+
     private companion object {
+        const val KEY_TEXT_SCALE = "text_scale"
         const val KEY_ACCOUNT = "calendar_account"
         const val KEY_TONE = "alarm_tone_uri"
         const val KEY_CALENDAR = "calendar_sync_enabled"

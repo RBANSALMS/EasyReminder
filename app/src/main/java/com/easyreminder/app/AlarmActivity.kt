@@ -48,6 +48,10 @@ import com.easyreminder.app.alarm.AlarmScheduler
 import com.easyreminder.app.data.AppSettings
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
+import com.easyreminder.app.ui.TextScale
+import com.easyreminder.app.ui.spokenTime
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +72,15 @@ class AlarmActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     private val speechHandler = Handler(Looper.getMainLooper())
     private var speechRunnable: Runnable? = null
+    private var volume = START_VOLUME
+    private val rampRunnable = object : Runnable {
+        override fun run() {
+            volume = (volume + VOLUME_STEP).coerceAtMost(1f)
+            player?.setVolume(volume, volume)
+            if (volume < 1f) speechHandler.postDelayed(this, 1_000)
+        }
+    }
+    private var giveUpRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,16 +89,22 @@ class AlarmActivity : ComponentActivity() {
 
         val reminderId = intent.getLongExtra(EXTRA_ID, -1L)
         val reminderText = intent.getStringExtra(EXTRA_TEXT).orEmpty().ifBlank { "Reminder" }
+        val attempt = intent.getIntExtra(EXTRA_ATTEMPT, 0)
+        val missedAt = intent.getLongExtra(EXTRA_MISSED_AT, 0L)
 
         // The notification's channel already made a sound; take over with a looping ring.
         NotificationManagerCompat.from(this).cancel(reminderId.toInt())
         startRinging()
         startVibrating()
-        startSpeaking(reminderText)
+        startSpeaking(reminderText, missedAt)
+        scheduleGiveUp(reminderId, reminderText, attempt, missedAt)
 
+        val textScale = AppSettings(this).textScale
         setContent {
             AlarmScreen(
                 reminderText = reminderText,
+                missedAt = missedAt,
+                textScale = textScale,
                 onDismiss = { dismiss(reminderId) },
                 onSnooze = { snooze(reminderId, reminderText) }
             )
@@ -127,9 +146,11 @@ class AlarmActivity : ComponentActivity() {
                 )
                 setDataSource(this@AlarmActivity, alarmUri)
                 isLooping = true
+                setVolume(volume, volume)
                 prepare()
                 start()
             }
+            speechHandler.postDelayed(rampRunnable, 1_000)
             true
         } catch (_: Exception) {
             player?.release()
@@ -150,7 +171,28 @@ class AlarmActivity : ComponentActivity() {
         )
     }
 
-    private fun startSpeaking(reminderText: String) {
+    /**
+     * If nobody answers within [RING_MILLIS], go quiet and ring again in
+     * [RERING_GAP_MILLIS], up to [MAX_RERINGS] more times.
+     */
+    private fun scheduleGiveUp(reminderId: Long, reminderText: String, attempt: Int, missedAt: Long) {
+        val runnable = Runnable {
+            stopAlerting()
+            if (reminderId != -1L && attempt < MAX_RERINGS) {
+                AlarmScheduler(applicationContext).scheduleSnooze(
+                    reminderId, reminderText,
+                    System.currentTimeMillis() + RERING_GAP_MILLIS,
+                    attempt = attempt + 1,
+                    missedAtMillis = missedAt
+                )
+            }
+            finish()
+        }
+        giveUpRunnable = runnable
+        speechHandler.postDelayed(runnable, RING_MILLIS)
+    }
+
+    private fun startSpeaking(reminderText: String, missedAt: Long) {
         tts = TextToSpeech(this) { status ->
             if (status != TextToSpeech.SUCCESS) return@TextToSpeech
             val result = tts?.setLanguage(Locale.getDefault())
@@ -165,8 +207,14 @@ class AlarmActivity : ComponentActivity() {
                 override fun run() {
                     val params = Bundle().apply {
                         putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceAtLeast(0.6f))
                     }
-                    tts?.speak(reminderText, TextToSpeech.QUEUE_FLUSH, params, "reminder")
+                    val phrase = if (missedAt > 0) {
+                        "You missed a reminder at ${spokenTime(localTime(missedAt))}. $reminderText"
+                    } else {
+                        "It's ${spokenTime(LocalTime.now())}. $reminderText"
+                    }
+                    tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, params, "reminder")
                     speechHandler.postDelayed(this, 20_000)
                 }
             }
@@ -215,6 +263,9 @@ class AlarmActivity : ComponentActivity() {
         vibrator = null
         speechRunnable?.let { speechHandler.removeCallbacks(it) }
         speechRunnable = null
+        speechHandler.removeCallbacks(rampRunnable)
+        giveUpRunnable?.let { speechHandler.removeCallbacks(it) }
+        giveUpRunnable = null
         tts?.stop()
         tts?.shutdown()
         tts = null
@@ -228,20 +279,41 @@ class AlarmActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_ID = "extra_id"
         private const val EXTRA_TEXT = "extra_text"
+        private const val EXTRA_ATTEMPT = "extra_attempt"
+        private const val EXTRA_MISSED_AT = "extra_missed_at"
         private const val SNOOZE_MILLIS = 10L * 60 * 1000
+        private const val RING_MILLIS = 2L * 60 * 1000
+        private const val RERING_GAP_MILLIS = 3L * 60 * 1000
+        private const val MAX_RERINGS = 3
+        private const val START_VOLUME = 0.2f
+        private const val VOLUME_STEP = 0.04f // full volume after ~20 seconds
 
-        fun createIntent(context: Context, reminderId: Long, text: String): Intent =
+        fun createIntent(
+            context: Context,
+            reminderId: Long,
+            text: String,
+            attempt: Int = 0,
+            missedAt: Long = 0L
+        ): Intent =
             Intent(context, AlarmActivity::class.java).apply {
                 putExtra(EXTRA_ID, reminderId)
                 putExtra(EXTRA_TEXT, text)
+                putExtra(EXTRA_ATTEMPT, attempt)
+                putExtra(EXTRA_MISSED_AT, missedAt)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
     }
 }
 
 @Composable
-private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit, onSnooze: () -> Unit) {
-    MaterialTheme {
+private fun AlarmScreen(
+    reminderText: String,
+    missedAt: Long,
+    textScale: Float,
+    onDismiss: () -> Unit,
+    onSnooze: () -> Unit
+) {
+    MaterialTheme { TextScale(textScale) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -260,9 +332,14 @@ private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit, onSnooze: (
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a")),
-                    color = Color(0xFF9DBCE8),
-                    fontSize = 30.sp
+                    text = if (missedAt > 0) {
+                        "You missed (" + localTime(missedAt).format(DateTimeFormatter.ofPattern("h:mm a")) + "):"
+                    } else {
+                        LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+                    },
+                    color = if (missedAt > 0) Color(0xFFFFC107) else Color(0xFF9DBCE8),
+                    fontSize = 30.sp,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = reminderText,
@@ -313,4 +390,7 @@ private fun AlarmScreen(reminderText: String, onDismiss: () -> Unit, onSnooze: (
             }
         }
     }
-}
+} }
+
+private fun localTime(millis: Long): LocalTime =
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime()

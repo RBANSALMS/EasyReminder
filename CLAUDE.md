@@ -139,17 +139,30 @@ running emulator (`Pixel6_API35`) and `adb`:
   app is open, you'll only see a heads-up notification — tap it to open the
   full-screen alarm.
 
+## Alarm behaviour details
+
+- **Unanswered alarms re-ring.** `AlarmActivity` rings for 2 minutes; if
+  neither Dismiss nor Snooze is tapped it goes quiet and schedules a re-ring
+  3 minutes later via `AlarmScheduler.scheduleSnooze(attempt = n + 1)`, up to
+  3 re-rings. Re-rings, snoozes and missed alarms all use the snooze
+  PendingIntent slot (`id + 1_000_000`) so they never advance a repeat.
+- **Missed while off.** `BootReceiver` rings anything due in the last 12
+  hours ~5s after boot with `missedAt` set; the alarm screen and voice say
+  "You missed … at 8 PM".
+- Ringtone volume ramps from 20% to full over ~20s; the voice says the
+  current time first ("It's 8 PM. Take Medicine.").
+- Text size (Settings) scales `LocalDensity.fontScale` via `ui/TextScale`,
+  on top of the phone's own font setting, in both the app and alarm screen.
+- After save/edit, `Speaker` reads back "Reminder set for tomorrow at 9 AM"
+  (media stream) and a green "Saved!" banner shows for 5s.
+
 ## Enhancement backlog (not yet implemented)
 
 Ideas raised during development that were deferred to keep each change
-focused:
+focused (quick-pick reminder buttons were tried and removed — user didn't
+want them):
 
-- Snooze button on the alarm screen (e.g. "Snooze 10 Minutes" next to
-  Dismiss)
-- Quick-pick common reminders (buttons like "Take Medicine", "Drink Water")
-  that fill the text field with one tap, no typing/speaking needed
 - Undo after delete (in addition to the existing confirm dialog)
-- A brief "Saved!" confirmation after saving a reminder
-- Home screen widget showing the next reminder
+- Home screen widget showing the next reminder (user declined for now)
 - A light "completed today" history so a caregiver can check whether a
   repeating reminder (e.g. medicine) was actually dismissed
