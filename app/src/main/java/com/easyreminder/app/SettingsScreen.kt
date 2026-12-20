@@ -164,6 +164,28 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
                 ) {
                     Text("Change Sound", fontSize = 22.sp)
                 }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        // Id -1 = not a saved reminder: no re-ring, Snooze just closes it.
+                        context.startActivity(
+                            AlarmActivity.createIntent(context, -1L, "This is a test alarm")
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("🔔 Test Alarm", fontSize = 22.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Rings now so you can check the sound and volume. Tap Dismiss to stop it.",
+                    fontSize = 17.sp,
+                    lineHeight = 24.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(Modifier.height(20.dp))

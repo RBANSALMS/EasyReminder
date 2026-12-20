@@ -171,6 +171,9 @@ running emulator (`Pixel6_API35`) and `adb`:
   timeout), then pulls.
 - **Bump `versionCode`/`versionName` in `app/build.gradle.kts` for every APK
   given to the user** — Settings → About shows it plus the install time.
+- **Test Alarm** (Settings → Alarm Sound) opens `AlarmActivity` with reminder
+  id `-1`, which the alarm screen already treats as "not saved": no re-ring,
+  Snooze just closes, nothing touched in the DB.
 - After save/edit, `Speaker` reads back "Reminder set for tomorrow at 9 AM"
   (media stream) and a green "Saved!" banner shows for 5s.
 
