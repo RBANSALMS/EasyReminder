@@ -153,6 +153,16 @@ running emulator (`Pixel6_API35`) and `adb`:
   current time first ("It's 8 PM. Take Medicine.").
 - Text size (Settings) scales `LocalDensity.fontScale` via `ui/TextScale`,
   on top of the phone's own font setting, in both the app and alarm screen.
+- **Google Calendar sync is two-way.** App edits push immediately
+  (`CalendarSync.upsert`). Calendar-side edits/deletes of "Added by Easy
+  Reminder" events come back via `CalendarSync.syncAll`, run by
+  `CalendarChangeJob` (a JobScheduler content-URI trigger on
+  `CalendarContract.Events`, re-armed after each run, so it fires seconds after
+  Google downloads a change even when the app is closed) and on app resume
+  (which also calls `requestRefresh()` to ask Google to fetch now). Past
+  one-off reminders and ones currently ringing are never touched by a pull.
+  Emulator test: create a fake `com.google` calendar with
+  `content insert --uri "content://com.android.calendar/calendars?caller_is_syncadapter=true&..."`.
 - After save/edit, `Speaker` reads back "Reminder set for tomorrow at 9 AM"
   (media stream) and a green "Saved!" banner shows for 5s.
 

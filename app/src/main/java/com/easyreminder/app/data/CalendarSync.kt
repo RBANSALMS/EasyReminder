@@ -1,15 +1,21 @@
 package com.easyreminder.app.data
 
 import android.Manifest
+import android.accounts.Account
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import androidx.core.content.ContextCompat
 import com.easyreminder.app.alarm.AlarmScheduler
 import java.time.ZoneId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Mirrors reminders into the user's main Google Calendar as events without
@@ -107,51 +113,87 @@ class CalendarSync(context: Context) {
         }
     }
 
+    /** Result of a two-way sync: reminders brought in, changed or removed from the calendar side. */
+    data class SyncResult(val restored: Int, val changed: Int, val removed: Int)
+
     /**
-     * Pushes reminders that have no event yet, then pulls in Easy Reminder events
-     * that aren't on this phone (e.g. after moving to a new phone).
-     * Returns how many reminders were restored.
+     * Two-way sync. Pushes reminders that have no event yet, then applies what
+     * changed in Google Calendar: edited events update their reminder, deleted
+     * events remove it, and Easy Reminder events not on this phone are restored.
      */
-    suspend fun syncAll(dao: ReminderDao, scheduler: AlarmScheduler): Int {
-        if (!isActive()) return 0
-        val calendarId = selectedCalendarId() ?: return 0
+    suspend fun syncAll(dao: ReminderDao, scheduler: AlarmScheduler): SyncResult =
+        lock.withLock { syncLocked(dao, scheduler) }
+
+    private suspend fun syncLocked(dao: ReminderDao, scheduler: AlarmScheduler): SyncResult {
+        val none = SyncResult(0, 0, 0)
+        if (!isActive()) return none
+        val calendarId = selectedCalendarId() ?: return none
         dao.getAll().filter { it.calendarEventId == null }.forEach { reminder ->
             upsert(reminder)?.let { dao.update(reminder.copy(calendarEventId = it)) }
         }
 
         val now = System.currentTimeMillis()
-        var restored = 0
+        // eventId -> reminder as the calendar sees it (timeMillis 0 = one-off already past)
+        val events = linkedMapOf<Long, Reminder>()
         val projection = arrayOf(Events._ID, Events.TITLE, Events.DTSTART, Events.RRULE)
         val selection = "${Events.DESCRIPTION} = ? AND ${Events.DELETED} = 0 AND " +
             "${Events.CALENDAR_ID} = ?"
-        val events = mutableListOf<Reminder>()
-        resolver.query(
-            Events.CONTENT_URI, projection, selection, arrayOf(MARKER, calendarId.toString()), null
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val repeat = fromRrule(c.getString(3))
-                val start = c.getLong(2)
-                val time = when {
-                    start > now -> start
-                    repeat == RepeatMode.NONE -> null
-                    else -> nextOccurrence(start, repeat, now)
-                }
-                if (time != null) {
-                    events += Reminder(
+        try {
+            resolver.query(
+                Events.CONTENT_URI, projection, selection, arrayOf(MARKER, calendarId.toString()), null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val repeat = fromRrule(c.getString(3))
+                    val start = c.getLong(2)
+                    val time = when {
+                        start > now -> start
+                        repeat == RepeatMode.NONE -> 0L
+                        else -> nextOccurrence(start, repeat, now)
+                    }
+                    val id = c.getLong(0)
+                    events[id] = Reminder(
                         text = c.getString(1).orEmpty().ifBlank { "Reminder" },
-                        timeMillis = time,
-                        repeat = repeat,
-                        calendarEventId = c.getLong(0)
+                        timeMillis = time, repeat = repeat, calendarEventId = id
                     )
+                }
+            } ?: return none
+        } catch (_: SecurityException) {
+            return none
+        }
+
+        var changed = 0
+        var removed = 0
+        val existing = dao.getAll()
+        existing.filter { it.calendarEventId != null }.forEach { reminder ->
+            val event = events[reminder.calendarEventId]
+            when {
+                // Deleted in Google Calendar.
+                event == null -> {
+                    scheduler.cancel(reminder.id)
+                    dao.deleteById(reminder.id)
+                    removed++
+                }
+                // One-off that's already past, or currently ringing: leave it alone.
+                event.timeMillis == 0L || reminder.timeMillis <= now -> Unit
+                event.text != reminder.text || event.timeMillis != reminder.timeMillis ||
+                    event.repeat != reminder.repeat -> {
+                    val updated = reminder.copy(
+                        text = event.text, timeMillis = event.timeMillis, repeat = event.repeat
+                    )
+                    dao.update(updated)
+                    scheduler.schedule(updated)
+                    changed++
                 }
             }
         }
 
-        val existing = dao.getAll()
-        events.forEach { event ->
-            if (existing.any { it.calendarEventId == event.calendarEventId }) return@forEach
+        var restored = 0
+        val linked = existing.mapNotNull { it.calendarEventId }.toSet()
+        events.values.filter { it.timeMillis > 0 && it.calendarEventId !in linked }.forEach { event ->
             // Same reminder already here (e.g. restored by Android backup): just relink it.
-            val match = existing.find { it.text == event.text && it.timeMillis == event.timeMillis }
+            val match = existing.find {
+                it.calendarEventId == null && it.text == event.text && it.timeMillis == event.timeMillis
+            }
             if (match != null) {
                 dao.update(match.copy(calendarEventId = event.calendarEventId))
             } else {
@@ -160,7 +202,23 @@ class CalendarSync(context: Context) {
                 restored++
             }
         }
-        return restored
+        return SyncResult(restored, changed, removed)
+    }
+
+    /** Asks Android to fetch the latest calendar from Google now (changes then arrive via [CalendarChangeJob]). */
+    fun requestRefresh() {
+        val account = settings.calendarAccount ?: return
+        if (!isActive()) return
+        try {
+            val extras = Bundle().apply {
+                putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+            }
+            ContentResolver.requestSync(
+                Account(account, GOOGLE_ACCOUNT_TYPE), CalendarContract.AUTHORITY, extras
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private fun toRrule(repeat: RepeatMode): String? = when (repeat) {
@@ -183,6 +241,8 @@ class CalendarSync(context: Context) {
     }
 
     private companion object {
+        /** One sync at a time across the app and the background job. */
+        val lock = Mutex()
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
         const val MARKER = "Added by Easy Reminder"
         const val EVENT_LENGTH_MILLIS = 15L * 60 * 1000

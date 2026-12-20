@@ -3,6 +3,7 @@ package com.easyreminder.app.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.easyreminder.app.data.CalendarChangeJob
 import com.easyreminder.app.data.ReminderDatabase
 import com.easyreminder.app.data.RepeatMode
 import com.easyreminder.app.data.nextOccurrence
@@ -19,6 +20,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
 
+        CalendarChangeJob.schedule(context.applicationContext)
         val pendingResult = goAsync()
         val scheduler = AlarmScheduler(context.applicationContext)
         val dao = ReminderDatabase.get(context.applicationContext).reminderDao()

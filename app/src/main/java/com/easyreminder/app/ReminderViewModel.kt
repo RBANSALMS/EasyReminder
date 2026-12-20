@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.easyreminder.app.alarm.AlarmScheduler
 import com.easyreminder.app.data.AppSettings
+import com.easyreminder.app.data.CalendarChangeJob
 import com.easyreminder.app.data.CalendarSync
 import com.easyreminder.app.data.Reminder
 import com.easyreminder.app.data.ReminderDatabase
@@ -59,6 +60,18 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
         // Clean up reminders that already fired more than a day ago.
         viewModelScope.launch {
             dao.deleteOlderThan(System.currentTimeMillis() - DAY_MILLIS)
+        }
+        CalendarChangeJob.schedule(application)
+    }
+
+    /** On app open: pick up anything changed in Google Calendar, quietly. */
+    fun refreshFromCalendar() {
+        if (!calendar.isActive()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                calendar.requestRefresh()
+                calendar.syncAll(dao, scheduler)
+            }
         }
     }
 
@@ -148,6 +161,7 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
             settings.calendarSyncEnabled = true
             _calendarAccount.value = account
             _calendarSync.value = true
+            CalendarChangeJob.schedule(getApplication())
             syncNow()
         }
     }
@@ -156,12 +170,16 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
         settings.calendarSyncEnabled = false
         _calendarSync.value = false
         _syncMessage.value = null
+        CalendarChangeJob.schedule(getApplication())
     }
 
     fun syncNow() {
         viewModelScope.launch {
             _syncMessage.value = "Syncing…"
-            val restored = withContext(Dispatchers.IO) { calendar.syncAll(dao, scheduler) }
+            val restored = withContext(Dispatchers.IO) {
+                calendar.requestRefresh()
+                calendar.syncAll(dao, scheduler).restored
+            }
             _syncMessage.value = when (restored) {
                 0 -> "Your reminders are in Google Calendar."
                 1 -> "Done! 1 reminder was brought back from Google Calendar."

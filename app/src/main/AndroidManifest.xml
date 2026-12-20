@@ -43,6 +43,11 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <service
+            android:name=".data.CalendarChangeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".alarm.AlarmReceiver"
             android:exported="false" />
