@@ -2,6 +2,7 @@ package com.easyreminder.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -10,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -301,6 +303,21 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
             SettingsCard(title = "About") {
                 Text(version.first, fontSize = 21.sp, fontWeight = FontWeight.Medium)
                 Text(version.second, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Text("Made by $AUTHOR_NAME", fontSize = 19.sp)
+                TextButton(
+                    onClick = {
+                        val email = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$AUTHOR_EMAIL"))
+                            .putExtra(Intent.EXTRA_SUBJECT, "Easy Reminder")
+                        try {
+                            context.startActivity(email)
+                        } catch (_: ActivityNotFoundException) {
+                        }
+                    },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("✉️ $AUTHOR_EMAIL", fontSize = 19.sp)
+                }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -325,6 +342,9 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
         )
     }
 }
+
+private const val AUTHOR_NAME = "Rajeev Bansal"
+private const val AUTHOR_EMAIL = "rajivbnsl@gmail.com"
 
 private val TEXT_SIZES = listOf("Normal" to 1f, "Large" to 1.15f, "Extra Large" to 1.3f)
 
