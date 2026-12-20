@@ -53,6 +53,13 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
     private val _savedMessage = MutableStateFlow<String?>(null)
     val savedMessage: StateFlow<String?> = _savedMessage.asStateFlow()
 
+    /** Warning shown in Settings when Android won't upload reminders to Google. */
+    private val _syncProblem = MutableStateFlow<String?>(null)
+    val syncProblem: StateFlow<String?> = _syncProblem.asStateFlow()
+
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
@@ -66,9 +73,13 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
 
     /** On app open: pick up anything changed in Google Calendar, quietly. */
     fun refreshFromCalendar() {
-        if (!calendar.isActive()) return
+        if (!calendar.isActive()) {
+            _syncProblem.value = null
+            return
+        }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
+                _syncProblem.value = calendar.syncProblem()
                 calendar.requestRefresh()
                 calendar.syncAll(dao, scheduler)
             }
@@ -170,21 +181,45 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
         settings.calendarSyncEnabled = false
         _calendarSync.value = false
         _syncMessage.value = null
+        _syncProblem.value = null
         CalendarChangeJob.schedule(getApplication())
     }
 
+    /** Full round trip: push to the phone's calendar, sync it with Google, pull changes back. */
     fun syncNow() {
+        if (_syncing.value) return
         viewModelScope.launch {
-            _syncMessage.value = "Syncing…"
-            val restored = withContext(Dispatchers.IO) {
-                calendar.requestRefresh()
-                calendar.syncAll(dao, scheduler).restored
+            _syncing.value = true
+            _syncMessage.value = "Syncing with Google Calendar… please wait."
+            val problem = withContext(Dispatchers.IO) { calendar.syncProblem() }
+            _syncProblem.value = problem
+            if (problem != null) {
+                withContext(Dispatchers.IO) { calendar.syncAll(dao, scheduler) }
+                _syncMessage.value = null
+                _syncing.value = false
+                return@launch
             }
-            _syncMessage.value = when (restored) {
-                0 -> "Your reminders are in Google Calendar."
-                1 -> "Done! 1 reminder was brought back from Google Calendar."
-                else -> "Done! $restored reminders were brought back from Google Calendar."
+            val (finished, result) = withContext(Dispatchers.IO) {
+                val pushed = calendar.syncAll(dao, scheduler)
+                val finished = calendar.syncWithGoogleAndWait()
+                val pulled = calendar.syncAll(dao, scheduler)
+                finished to CalendarSync.SyncResult(
+                    pushed.restored + pulled.restored,
+                    pushed.changed + pulled.changed,
+                    pushed.removed + pulled.removed
+                )
             }
+            val details = buildList {
+                if (result.restored > 0) add("${result.restored} added")
+                if (result.changed > 0) add("${result.changed} changed")
+                if (result.removed > 0) add("${result.removed} removed")
+            }
+            _syncMessage.value = when {
+                !finished -> "Google Calendar didn't answer. Please check the internet and try again."
+                details.isEmpty() -> "✓ Synced with Google Calendar. Everything is up to date."
+                else -> "✓ Synced with Google Calendar: " + details.joinToString(", ") + "."
+            }
+            _syncing.value = false
         }
     }
 

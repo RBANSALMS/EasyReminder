@@ -163,6 +163,14 @@ running emulator (`Pixel6_API35`) and `adb`:
   one-off reminders and ones currently ringing are never touched by a pull.
   Emulator test: create a fake `com.google` calendar with
   `content insert --uri "content://com.android.calendar/calendars?caller_is_syncadapter=true&..."`.
+- **Sync warning & Sync Now.** `CalendarSync.syncProblem()` checks Android's
+  auto-sync, the account's Calendar sync switch and the calendar's
+  `SYNC_EVENTS`; Settings shows a yellow warning with a button to the phone's
+  account settings. "Sync Now" pushes, calls `syncWithGoogleAndWait()`
+  (expedited `requestSync`, then waits on `isSyncActive/isSyncPending`, 45s
+  timeout), then pulls.
+- **Bump `versionCode`/`versionName` in `app/build.gradle.kts` for every APK
+  given to the user** — Settings → About shows it plus the install time.
 - After save/edit, `Speaker` reads back "Reminder set for tomorrow at 9 AM"
   (media stream) and a green "Saved!" banner shows for 5s.
 

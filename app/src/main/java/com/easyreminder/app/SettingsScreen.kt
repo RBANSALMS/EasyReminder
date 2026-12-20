@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -36,11 +37,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
@@ -51,6 +58,15 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
     val account by viewModel.calendarAccount.collectAsState()
     val accountChoices by viewModel.accountChoices.collectAsState()
     val textScale by viewModel.textScale.collectAsState()
+    val problem by viewModel.syncProblem.collectAsState()
+    val syncing by viewModel.syncing.collectAsState()
+    val version = remember {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installed = Instant.ofEpochMilli(info.lastUpdateTime).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH))
+        "Version ${info.versionName} (build ${PackageInfoCompat.getLongVersionCode(info)})" to
+            "Installed $installed"
+    }
 
     val toneName = remember(toneUri) {
         val uri = toneUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -210,21 +226,59 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
                     }
                 }
                 if (calendarOn && account != null) {
+                    problem?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3CD)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    "⚠️ $it",
+                                    fontSize = 19.sp,
+                                    lineHeight = 26.sp,
+                                    color = Color(0xFF5C4400)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_SYNC_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 60.dp),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("Open Phone Account Settings", fontSize = 19.sp, color = Color(0xFF5C4400))
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
+                        enabled = !syncing,
                         onClick = { viewModel.syncNow() },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(64.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Sync Now", fontSize = 22.sp)
+                        Text(if (syncing) "Syncing…" else "Sync Now", fontSize = 22.sp)
                     }
                 }
                 message?.let {
                     Spacer(Modifier.height(12.dp))
                     Text(it, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium)
                 }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SettingsCard(title = "About") {
+                Text(version.first, fontSize = 21.sp, fontWeight = FontWeight.Medium)
+                Text(version.second, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Spacer(Modifier.height(24.dp))

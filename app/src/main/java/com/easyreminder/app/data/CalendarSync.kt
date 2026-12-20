@@ -14,6 +14,7 @@ import android.provider.CalendarContract.Events
 import androidx.core.content.ContextCompat
 import com.easyreminder.app.alarm.AlarmScheduler
 import java.time.ZoneId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -203,6 +204,70 @@ class CalendarSync(context: Context) {
             }
         }
         return SyncResult(restored, changed, removed)
+    }
+
+    /**
+     * Why events won't reach Google for the chosen account, or null if all is well.
+     * The app only writes to the phone's calendar; Android's own Google sync uploads it.
+     */
+    fun syncProblem(): String? {
+        val name = settings.calendarAccount ?: return null
+        if (!isActive()) return null
+        val account = Account(name, GOOGLE_ACCOUNT_TYPE)
+        return try {
+            when {
+                googleAccounts().none { it.name == name } ->
+                    "This Google account is no longer on this phone. Please choose an account again."
+                !ContentResolver.getMasterSyncAutomatically() ->
+                    "Auto-sync is turned off on this phone, so reminders can't reach Google Calendar. " +
+                        "Turn on auto-sync in phone Settings → Accounts."
+                ContentResolver.getIsSyncable(account, CalendarContract.AUTHORITY) == 0 ||
+                    !ContentResolver.getSyncAutomatically(account, CalendarContract.AUTHORITY) ->
+                    "Calendar sync is off for $name on this phone, so reminders can't reach Google " +
+                        "Calendar. Turn on Calendar in phone Settings → Accounts → $name → Account sync."
+                !calendarSyncsEvents() ->
+                    "The main calendar of $name is set not to sync on this phone. " +
+                        "Turn it on in the Google Calendar app → Settings."
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun calendarSyncsEvents(): Boolean {
+        val id = selectedCalendarId() ?: return true
+        resolver.query(
+            ContentUris.withAppendedId(Calendars.CONTENT_URI, id),
+            arrayOf(Calendars.SYNC_EVENTS), null, null, null
+        )?.use { c -> if (c.moveToFirst()) return c.getInt(0) != 0 }
+        return true
+    }
+
+    /**
+     * Asks Android to sync the account's calendar with Google right now and waits
+     * (up to [timeoutMillis]) for it to finish. Returns false if it didn't finish in time.
+     */
+    suspend fun syncWithGoogleAndWait(timeoutMillis: Long = 45_000): Boolean {
+        val name = settings.calendarAccount ?: return false
+        val account = Account(name, GOOGLE_ACCOUNT_TYPE)
+        val authority = CalendarContract.AUTHORITY
+        fun busy() = ContentResolver.isSyncActive(account, authority) ||
+            ContentResolver.isSyncPending(account, authority)
+        return try {
+            requestRefresh()
+            val deadline = System.currentTimeMillis() + timeoutMillis
+            // Give Android a moment to pick the request up before checking it's done.
+            val startBy = System.currentTimeMillis() + 5_000
+            while (!busy() && System.currentTimeMillis() < startBy) delay(250)
+            while (busy()) {
+                if (System.currentTimeMillis() > deadline) return false
+                delay(500)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Asks Android to fetch the latest calendar from Google now (changes then arrive via [CalendarChangeJob]). */
