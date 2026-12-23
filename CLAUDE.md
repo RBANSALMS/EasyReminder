@@ -171,6 +171,11 @@ running emulator (`Pixel6_API35`) and `adb`:
   timeout), then pulls.
 - **Bump `versionCode`/`versionName` in `app/build.gradle.kts` for every APK
   given to the user** — Settings → About shows it plus the install time.
+- **Alarm sound picker is our own** (`SoundPickerDialog.kt`): it lists the
+  phone's alarm tones + ringtones via `RingtoneManager` cursors, previews on
+  the alarm stream, and has "From my files…" (`OpenDocument` +
+  `takePersistableUriPermission`). Don't go back to `ACTION_RINGTONE_PICKER`:
+  Realme/Oppo/Xiaomi replace it with a file browser that hides system sounds.
 - **Test Alarm** (Settings → Alarm Sound) opens `AlarmActivity` with reminder
   id `-1`, which the alarm screen already treats as "not saved": no re-ring,
   Snooze just closes, nothing touched in the DB.

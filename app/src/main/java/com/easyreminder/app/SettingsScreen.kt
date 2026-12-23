@@ -1,12 +1,12 @@
 package com.easyreminder.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
-import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +36,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,25 +72,21 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
             "Installed $installed"
     }
 
-    val toneName = remember(toneUri) {
-        val uri = toneUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        val title = uri?.let { RingtoneManager.getRingtone(context, it)?.getTitle(context) }
-        if (toneUri == null) "Default alarm" else title ?: "Custom sound"
-    }
+    val toneName = remember(toneUri) { describeTone(context, toneUri) }
+    var showSoundPicker by remember { mutableStateOf(false) }
 
-    val tonePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val data = result.data ?: return@rememberLauncherForActivityResult
-        val picked: Uri? = if (Build.VERSION.SDK_INT >= 33) {
-            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+    // "From my files…": keep read access so the alarm can still play it after a reboot.
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.setAlarmTone(uri)
         }
-        val default = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        viewModel.setAlarmTone(picked?.takeIf { it != default })
     }
 
     val calendarPermission = rememberLauncherForActivityResult(
@@ -146,19 +144,7 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
                 Text(toneName, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
-                    onClick = {
-                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Alarm Sound")
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                            putExtra(
-                                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                                toneUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            )
-                        }
-                        tonePicker.launch(intent)
-                    },
+                    onClick = { showSoundPicker = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp),
@@ -333,6 +319,22 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
         }
     }
 
+    if (showSoundPicker) {
+        SoundPickerDialog(
+            current = toneUri,
+            onPick = { picked ->
+                showSoundPicker = false
+                val default = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                viewModel.setAlarmTone(picked?.takeIf { it != default })
+            },
+            onFromFiles = {
+                showSoundPicker = false
+                fileLauncher.launch(arrayOf("audio/*"))
+            },
+            onCancel = { showSoundPicker = false }
+        )
+    }
+
     accountChoices?.let { choices ->
         AccountPickerDialog(
             accounts = choices,
@@ -341,6 +343,20 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
             onCancel = { viewModel.cancelAccountChoice() }
         )
     }
+}
+
+/** A friendly name for the chosen alarm sound (null = the phone's default). */
+private fun describeTone(context: android.content.Context, toneUri: Uri?): String {
+    if (toneUri == null) return "Default alarm"
+    if (DocumentsContract.isDocumentUri(context, toneUri)) {
+        runCatching {
+            context.contentResolver.query(
+                toneUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+            )?.use { c -> if (c.moveToFirst()) return c.getString(0).substringBeforeLast('.') }
+        }
+    }
+    return runCatching { RingtoneManager.getRingtone(context, toneUri)?.getTitle(context) }
+        .getOrNull() ?: "Custom sound"
 }
 
 private const val AUTHOR_NAME = "Rajeev Bansal"

@@ -17,7 +17,9 @@ and speaks the reminder out loud.
 - **Edit** any reminder (text, date, time, repeat) by tapping its card or the
   pencil icon
 - **Delete** asks "Are you sure?" before removing a reminder
-- At the chosen time, the phone **rings loudly** (default alarm ringtone,
+- **Choose the alarm sound** in Settings from the phone's built-in alarm tones
+  and ringtones (tap to hear each one) or any audio file
+- At the chosen time, the phone **rings loudly** (your chosen alarm sound,
   looping) and **speaks the reminder text out loud**, repeating every 20
   seconds
 - **Full-screen alarm** with a giant red **DISMISS** button — shows even over
