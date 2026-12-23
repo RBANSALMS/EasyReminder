@@ -270,6 +270,51 @@ class CalendarSync(context: Context) {
         }
     }
 
+    enum class ConnectionTest { REACHED_GOOGLE, NOT_CONFIRMED, NO_ANSWER, NOT_RUN }
+
+    /**
+     * Proves the account really syncs with Google: writes a throwaway event,
+     * syncs, and checks Google stamped it with its own id (`_SYNC_ID`), which only
+     * happens once Google's servers accepted it. Then deletes the event again.
+     * Upload and download use the same Android Google sync, so this covers both.
+     */
+    suspend fun testConnection(): ConnectionTest {
+        if (!isActive()) return ConnectionTest.NOT_RUN
+        val calendarId = selectedCalendarId() ?: return ConnectionTest.NOT_RUN
+        return try {
+            deleteTestEvents()
+            val now = System.currentTimeMillis()
+            val values = ContentValues().apply {
+                put(Events.CALENDAR_ID, calendarId)
+                put(Events.TITLE, "Easy Reminder – connection test")
+                put(Events.DESCRIPTION, TEST_MARKER)
+                put(Events.DTSTART, now - EVENT_LENGTH_MILLIS)
+                put(Events.DTEND, now)
+                put(Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
+                put(Events.HAS_ALARM, 0)
+            }
+            val uri = resolver.insert(Events.CONTENT_URI, values) ?: return ConnectionTest.NOT_RUN
+            val finished = syncWithGoogleAndWait()
+            val syncId = resolver.query(uri, arrayOf(Events._SYNC_ID), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+            deleteTestEvents()
+            requestRefresh() // send the delete up to Google too
+            when {
+                !syncId.isNullOrBlank() -> ConnectionTest.REACHED_GOOGLE
+                finished -> ConnectionTest.NOT_CONFIRMED
+                else -> ConnectionTest.NO_ANSWER
+            }
+        } catch (_: Exception) {
+            ConnectionTest.NOT_RUN
+        }
+    }
+
+    /** Also cleans up a test event left behind if the app was closed mid-test. */
+    private fun deleteTestEvents() {
+        resolver.delete(Events.CONTENT_URI, "${Events.DESCRIPTION} = ?", arrayOf(TEST_MARKER))
+    }
+
     /** Asks Android to fetch the latest calendar from Google now (changes then arrive via [CalendarChangeJob]). */
     fun requestRefresh() {
         val account = settings.calendarAccount ?: return
@@ -310,6 +355,7 @@ class CalendarSync(context: Context) {
         val lock = Mutex()
         const val GOOGLE_ACCOUNT_TYPE = "com.google"
         const val MARKER = "Added by Easy Reminder"
+        const val TEST_MARKER = "Easy Reminder connection test - safe to delete"
         const val EVENT_LENGTH_MILLIS = 15L * 60 * 1000
     }
 }

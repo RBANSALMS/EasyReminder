@@ -199,11 +199,12 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
                 _syncing.value = false
                 return@launch
             }
-            val (finished, result) = withContext(Dispatchers.IO) {
+            val (test, result) = withContext(Dispatchers.IO) {
                 val pushed = calendar.syncAll(dao, scheduler)
-                val finished = calendar.syncWithGoogleAndWait()
+                // Syncs with Google and proves the round trip with a throwaway event.
+                val test = calendar.testConnection()
                 val pulled = calendar.syncAll(dao, scheduler)
-                finished to CalendarSync.SyncResult(
+                test to CalendarSync.SyncResult(
                     pushed.restored + pulled.restored,
                     pushed.changed + pulled.changed,
                     pushed.removed + pulled.removed
@@ -214,10 +215,18 @@ class ReminderViewModel(application: Application) : AndroidViewModel(application
                 if (result.changed > 0) add("${result.changed} changed")
                 if (result.removed > 0) add("${result.removed} removed")
             }
-            _syncMessage.value = when {
-                !finished -> "Google Calendar didn't answer. Please check the internet and try again."
-                details.isEmpty() -> "✓ Synced with Google Calendar. Everything is up to date."
-                else -> "✓ Synced with Google Calendar: " + details.joinToString(", ") + "."
+            val changes = if (details.isEmpty()) "" else " (" + details.joinToString(", ") + ")"
+            _syncMessage.value = when (test) {
+                CalendarSync.ConnectionTest.REACHED_GOOGLE ->
+                    "✓ Connected! Your reminders are reaching Google Calendar " +
+                        "for ${settings.calendarAccount}.$changes"
+                CalendarSync.ConnectionTest.NO_ANSWER ->
+                    "⚠️ Google Calendar didn't answer. Please check the internet and tap Sync Now again."
+                CalendarSync.ConnectionTest.NOT_CONFIRMED ->
+                    "⚠️ Sync ran, but Google didn't confirm it got your reminders. " +
+                        "Please check the internet and tap Sync Now again."
+                CalendarSync.ConnectionTest.NOT_RUN ->
+                    "⚠️ Couldn't test the connection to Google Calendar. Please try again."
             }
             _syncing.value = false
         }

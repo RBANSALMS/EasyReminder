@@ -22,8 +22,10 @@ android {
         applicationId = "com.easyreminder.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1"
+        // Shown as "Version 2.2.6": bump versionCode for every APK, and the
+        // major.minor for bigger releases. The last number is always the build.
+        versionCode = 6
+        versionName = "2.2.$versionCode"
     }
 
     signingConfigs {

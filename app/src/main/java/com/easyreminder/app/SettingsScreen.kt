@@ -47,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.pm.PackageInfoCompat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,7 +67,7 @@ fun SettingsScreen(viewModel: ReminderViewModel, onBack: () -> Unit) {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val installed = Instant.ofEpochMilli(info.lastUpdateTime).atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH))
-        "Version ${info.versionName} (build ${PackageInfoCompat.getLongVersionCode(info)})" to
+        "Version ${info.versionName}" to
             "Installed $installed"
     }
 

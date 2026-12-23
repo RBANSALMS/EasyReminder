@@ -168,9 +168,15 @@ running emulator (`Pixel6_API35`) and `adb`:
   `SYNC_EVENTS`; Settings shows a yellow warning with a button to the phone's
   account settings. "Sync Now" pushes, calls `syncWithGoogleAndWait()`
   (expedited `requestSync`, then waits on `isSyncActive/isSyncPending`, 45s
-  timeout), then pulls.
-- **Bump `versionCode`/`versionName` in `app/build.gradle.kts` for every APK
-  given to the user** — Settings → About shows it plus the install time.
+  timeout), then pulls. Sync Now (also run when sync is turned on) calls
+  `testConnection()`: inserts a throwaway event (description `TEST_MARKER`,
+  never imported), syncs, and checks Google stamped `_SYNC_ID` = proof it
+  reached the server; then deletes it. Can't be tested on the emulator (no
+  real Google account) — verify on a phone.
+- **Bump `versionCode` in `app/build.gradle.kts` for every APK given to the
+  user.** `versionName` is `"major.minor.$versionCode"` (e.g. 2.2.6), so the
+  last number follows automatically; raise major.minor for bigger releases.
+  Settings → About shows "Version 2.2.6" plus the install time.
 - **Alarm sound picker is our own** (`SoundPickerDialog.kt`): it lists the
   phone's alarm tones + ringtones via `RingtoneManager` cursors, previews on
   the alarm stream, and has "From my files…" (`OpenDocument` +
